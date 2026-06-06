@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -176,6 +178,21 @@ class ReleaseCheckInputs:
     diff_check_passed: bool | None = None
     unresolved_validation_issues: int = 0
     unresolved_audit_issues: int = 0
+
+
+RELEASE_BASELINE_OBSERVATION_INPUTS = {
+    "provider_pressure": 10,
+    "social_interaction_pressure": 10,
+    "continuation_pressure": 10,
+    "context_pressure": 10,
+    "topic_pressure": 10,
+    "session_pressure": 10,
+    "viewer_event_saturation": 10,
+    "retention_saturation": 10,
+    "replay_suppression_activity": 10,
+    "lifecycle_transition_pressure": 10,
+    "transition_pressure": 10,
+}
 
 
 @dataclass(frozen=True)
@@ -3131,8 +3148,11 @@ def audit_dev_policy() -> DevPolicyAuditReport:
     )
 
 
-def audit_observation_review() -> RuntimeReadinessFrame:
-    return ObservationReviewRuntime().evaluate()
+def audit_observation_review(
+    *,
+    observation_review: RuntimeReadinessFrame | None = None,
+) -> RuntimeReadinessFrame:
+    return observation_review or ObservationReviewRuntime().evaluate()
 
 
 def audit_operator_review(
@@ -3228,11 +3248,73 @@ def _default_consumer_repo() -> Path:
     return sibling if sibling.exists() else Path(".")
 
 
+def _release_baseline_observation_review() -> RuntimeReadinessFrame:
+    return ObservationReviewRuntime().evaluate(**RELEASE_BASELINE_OBSERVATION_INPUTS)
+
+
+def _run_release_check(
+    command: tuple[str, ...],
+    *,
+    workspace: Path,
+) -> bool:
+    completed = subprocess.run(
+        command,
+        cwd=workspace,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return completed.returncode == 0
+
+
+def _collect_release_check_inputs(workspace: Path) -> ReleaseCheckInputs:
+    pytest_passed = _run_release_check((sys.executable, "-m", "pytest"), workspace=workspace)
+    ruff_passed = _run_release_check(
+        (
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "aituber",
+            "orchestrator",
+            "tests",
+            "scripts",
+            "tools",
+        ),
+        workspace=workspace,
+    )
+    governance_visibility_passed = _run_release_check(
+        (sys.executable, "scripts/ai_dev_os_rollout_check.py", "governance-visibility"),
+        workspace=workspace,
+    )
+    rollout_readiness_passed = _run_release_check(
+        (sys.executable, "scripts/ai_dev_os_rollout_check.py", "rollout-readiness"),
+        workspace=workspace,
+    )
+    diff_check_passed = _run_release_check(("git", "diff", "--check"), workspace=workspace)
+    audit_passed = governance_visibility_passed and rollout_readiness_passed
+    unresolved_validation_issues = int(not pytest_passed) + int(not ruff_passed)
+    unresolved_audit_issues = (
+        int(not governance_visibility_passed)
+        + int(not rollout_readiness_passed)
+        + int(not diff_check_passed)
+    )
+    return ReleaseCheckInputs(
+        pytest_passed=pytest_passed,
+        ruff_passed=ruff_passed,
+        audit_passed=audit_passed,
+        diff_check_passed=diff_check_passed,
+        unresolved_validation_issues=unresolved_validation_issues,
+        unresolved_audit_issues=unresolved_audit_issues,
+    )
+
+
 def run_runtime_enforcement_audit(
     *,
     release_check_inputs: ReleaseCheckInputs | None = None,
+    observation_review: RuntimeReadinessFrame | None = None,
 ) -> RuntimeEnforcementAuditReport:
-    observation_review = audit_observation_review()
+    observation_review = audit_observation_review(observation_review=observation_review)
     operator_review = audit_operator_review(observation_review=observation_review)
     merge_readiness = audit_merge_readiness(
         observation_review=observation_review,
@@ -3320,7 +3402,11 @@ def run_runtime_enforcement_audit(
 
 
 def main() -> int:
-    report = run_runtime_enforcement_audit()
+    workspace = _default_consumer_repo().resolve()
+    report = run_runtime_enforcement_audit(
+        release_check_inputs=_collect_release_check_inputs(workspace),
+        observation_review=_release_baseline_observation_review(),
+    )
     print(json.dumps(report, default=lambda value: value.__dict__, indent=2, sort_keys=True))
     return 0
 

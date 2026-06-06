@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+
+import ai_dev_os.runtime_audit as runtime_audit
 from ai_dev_os.runtime_audit import run_runtime_enforcement_audit
 
 
@@ -14,6 +17,31 @@ def test_runtime_activation_and_prompt_routing_are_active() -> None:
     assert decisions["architecture review"].routing_downgrade is True
     assert decisions["architecture review"].selected_workflow == "architecture-review"
     assert report.routing.routine_formatting_gpt55_escalated is False
+
+
+def test_runtime_audit_main_collects_release_checks_and_projects_ready_status(
+    monkeypatch,
+    capsys,
+) -> None:
+    monkeypatch.setattr(
+        runtime_audit,
+        "_collect_release_check_inputs",
+        lambda workspace: runtime_audit.ReleaseCheckInputs(
+            pytest_passed=True,
+            ruff_passed=True,
+            audit_passed=True,
+            diff_check_passed=True,
+        ),
+    )
+
+    exit_code = runtime_audit.main()
+    report = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert report["validation_evidence"]["status"] == "PASSED"
+    assert report["merge_readiness"]["status"] == "READY"
+    assert report["repository_readiness"]["status"] == "READY"
+    assert report["governance_trace"]["root_cause"] == "GOVERNANCE_HEALTHY"
 
 
 def test_runtime_enforces_gpt55_budget_pruning_council_and_diff_only() -> None:

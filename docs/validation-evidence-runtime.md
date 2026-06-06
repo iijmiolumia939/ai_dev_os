@@ -78,6 +78,16 @@ Reasons are bounded, ordered, and deterministic. Active tokens include:
 - `report.validation_evidence.validation_passed`
 - `report.validation_evidence.reasons`
 
-`run_runtime_enforcement_audit(release_check_inputs=...)` is the explicit release-check input surface for projecting release results into the audit. When no release-check inputs are provided, `runtime_audit` emits `PASSED_WITH_WARNINGS` instead of a release-ready `PASSED`.
+`run_runtime_enforcement_audit(release_check_inputs=...)` is the explicit release-check input surface for projecting release results into the audit. When no release-check inputs are provided, the library surface emits `PASSED_WITH_WARNINGS` instead of a release-ready `PASSED`.
+
+The CLI entrypoint is stricter than the bare library default. `python -m ai_dev_os.runtime_audit` collects local release-check inputs from the consumer workspace before calling `run_runtime_enforcement_audit(...)`:
+
+- `python -m pytest`
+- `python -m ruff check aituber orchestrator tests scripts tools`
+- `python scripts/ai_dev_os_rollout_check.py governance-visibility`
+- `python scripts/ai_dev_os_rollout_check.py rollout-readiness`
+- `git diff --check`
+
+The CLI maps the rollout scripts into `audit_passed` and maps `git diff --check` into `diff_check_passed`, so the printed audit can reach `PASSED` when the local release gates are actually green.
 
 The canonical validation surface is also reused by `report.repository_readiness`, so repository-readiness evaluation preserves the same validation booleans, omitted release checks, and unresolved issue counts.

@@ -111,4 +111,6 @@ Fallback token:
 
 The repository-readiness audit report preserves the merge-readiness status and recommendation while reusing the canonical validation-evidence surface for validation fields.
 
-If `runtime_audit` is executed without explicit release-check inputs, repository readiness remains bounded at `READY_WITH_WARNINGS` or below; it does not infer a release-ready `READY` state from synthetic validation passes.
+If `run_runtime_enforcement_audit(...)` is executed without explicit release-check inputs, repository readiness remains bounded at `READY_WITH_WARNINGS` or below; it does not infer a release-ready `READY` state from synthetic validation passes.
+
+The CLI entrypoint adds one more guardrail for release use. `python -m ai_dev_os.runtime_audit` collects local validation and rollout results, then evaluates repository readiness against that real evidence while injecting a bounded low-pressure observation baseline instead of the synthetic moderate-stress default used by the bare library path.
